@@ -1,0 +1,34 @@
+{
+  "name": "deck-zero",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser-based 3D multiplayer carrier dogfighting. Three.js + TypeScript + Socket.io.",
+  "engines": { "node": ">=20.19" },
+  "scripts": {
+    "dev": "concurrently -k -n game,server -c cyan,yellow \"vite\" \"tsx watch server/index.ts\"",
+    "dev:client": "vite",
+    "build": "tsc --noEmit && vite build",
+    "build:single": "tsc --noEmit && vite build --mode single",
+    "start": "tsx server/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test:sim": "tsx scripts/simulate.ts",
+    "test:net": "tsx scripts/nettest.ts"
+  },
+  "dependencies": {
+    "@fontsource/b612-mono": "^6.0.0",
+    "@fontsource/saira-extra-condensed": "^6.0.1",
+    "concurrently": "^10.1.0",
+    "socket.io": "^4.8.4",
+    "socket.io-client": "^4.8.4",
+    "three": "^0.188.0",
+    "tsx": "^4.23.16"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}
