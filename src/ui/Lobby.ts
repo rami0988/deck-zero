@@ -2,7 +2,9 @@ import type { LobbyState } from '../net/protocol';
 import { CALLSIGNS, STAGGER_DELAY, TEAM_NAMES } from '../sim/constants';
 import type { Difficulty, Doctrine, Team } from '../sim/types';
 import { DECK_OUTLINE, LANES } from '../sim/worldgen';
+import { touchWanted } from './device';
 import { choice, el } from './dom';
+import { fullscreenButton } from './fullscreen';
 import { controlsTable, saveSettings, settingsPanel, type SettingsData } from './Settings';
 
 export interface LobbyActions {
@@ -69,11 +71,13 @@ export class Lobby {
   private draw() {
     const focus = document.activeElement?.id;
     const tabs: [typeof this.tab, string][] = [['solo', 'Solo'], ['online', 'Online'], ['controls', 'Controls'], ['settings', 'Settings']];
-    const body = this.tab === 'solo' ? this.solo() : this.tab === 'online' ? this.online() : this.tab === 'controls' ? [controlsTable()] : [settingsPanel(this.s, this.act.settingsChanged)];
+    const touch = touchWanted(this.s.touch);
+    const body = this.tab === 'solo' ? this.solo() : this.tab === 'online' ? this.online() : this.tab === 'controls' ? [controlsTable(touch)] : [settingsPanel(this.s, this.act.settingsChanged)];
     this.root.replaceChildren(el('section', { class: 'board' },
       el('header', {}, el('h1', {}, 'Deck Zero'), el('p', {}, 'Two carriers, five rounds. Last squad flying takes each one.')),
       el('nav', {}, ...tabs.map(([k, t]) => el('button', { type: 'button', 'aria-current': this.tab === k ? 'page' : undefined, onclick: () => this.go(k) }, t))),
-      el('div', { class: 'body' }, ...body)));
+      touch && fullscreenButton(),
+      el('div', { class: `body tab-${this.tab}` }, ...body)));
     if (focus) document.getElementById(focus)?.focus();
   }
 

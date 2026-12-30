@@ -1,8 +1,10 @@
 /* A flight-deck status board: matt sea-grey, black grease-pencil ink, colour only from the
    two squadrons' liveries and the yellow of the catapult crew. */
 :root { --paper: #e6e9e4; --line: #b9c0ba; --ink: #15191b; --dim: #535c5b; --blue: #1f5fae; --red: #b3261c; --yellow: #f4b81c;
+  --st: env(safe-area-inset-top, 0px); --sr: env(safe-area-inset-right, 0px); --sb: env(safe-area-inset-bottom, 0px); --sl: env(safe-area-inset-left, 0px);
   --head: "Saira Extra Condensed", "Arial Narrow", sans-serif; --mono: "B612 Mono", ui-monospace, monospace; }
 * { box-sizing: border-box; min-width: 0; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #6f8798; color: var(--ink); font: 600 19px/1.3 var(--head); }
 [hidden] { display: none !important; }
 #view, .hud { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
@@ -75,3 +77,95 @@ th { font-weight: 700; } .keys td { font-weight: 500; } .keys td:first-child { f
 .wide > .note { padding: 0 24px 20px; }
 @media (max-width: 640px) { .wide > .two { grid-template-columns: minmax(0, 1fr); } .field { grid-template-columns: 96px minmax(0, 1fr); } .board header, .body { padding-inline: 16px; } nav { padding-inline: 16px; } .keys { font-size: 16px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* ---------- Phones and tablets ---------- */
+.safe-probe { position: fixed; visibility: hidden; pointer-events: none; padding: var(--st) var(--sr) var(--sb) var(--sl); }
+body.touch { -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+body.touch button { touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+body.touch #lobby, body.touch #scores, body.touch #pause { padding: calc(8px + var(--st)) calc(12px + var(--sr)) calc(8px + var(--sb)) calc(12px + var(--sl)); }
+body.touch .board { overscroll-behavior: contain; }
+body.touch .seg button, body.touch nav button, body.touch .room button, body.touch input[type=text] { min-height: 48px; }
+body.touch nav button { padding-inline: 10px; } body.touch nav { gap: 6px; }
+body.touch .settings { display: grid; gap: 10px; }
+body.touch #scores { pointer-events: none; }
+/* A match owns every gesture. Only the menus on top of it may scroll. */
+body.playing, body.playing * { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+body.playing #pause, body.playing #pause *, body.playing #scores, body.playing #scores * { touch-action: pan-y; }
+.fs { position: relative; align-self: center; margin: 0 24px 0 auto; }
+.board > .fs { position: absolute; right: 0; top: 20px; } .board:has(> .fs) { position: relative; }
+.fs button { min-height: 44px; padding: 0 14px; background: none; border: 1.5px solid var(--ink); border-radius: 2px; white-space: nowrap; }
+.body .fs { margin: 0; align-self: stretch; } .body .fs button { width: 100%; min-height: 48px; }
+.fs .tip { margin: 0; padding: 10px 12px; background: var(--ink); color: var(--paper); font-weight: 500; border-radius: 2px; }
+.board > .fs .tip { position: absolute; right: 0; top: calc(100% + 6px); width: 290px; z-index: 3; }
+
+#rotate { position: fixed; inset: 0; z-index: 8; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 28px; text-align: center; background: var(--paper); touch-action: none; }
+#rotate h1 { font-size: 46px; max-width: 8em; } #rotate p { margin: 0; color: var(--dim); }
+#rotate .go { padding: 0 28px; width: auto; }
+.plainlink { min-height: 48px; padding: 0 16px; background: none; border: 0; text-decoration: underline; color: var(--dim); }
+.phone { width: 62px; height: 108px; border: 5px solid var(--ink); border-radius: 12px; margin: 10px 0 18px; box-shadow: inset 0 -12px 0 var(--yellow); animation: tip 2.6s ease-in-out infinite; }
+@keyframes tip { 0%, 25% { transform: rotate(0); } 55%, 90% { transform: rotate(-90deg); } 100% { transform: rotate(0); } }
+
+/* --s is 1% of the short side of the screen, held between a small phone and a tablet. */
+#touch { --s: clamp(3.1px, 1vmin, 4.7px); --hud: #b9ffd2; --glass: rgb(6 22 26 / .42); --warn: #ff5a43; position: fixed; inset: 0; pointer-events: none; color: var(--hud); font-family: var(--head); }
+#touch > *, #touch .tb { pointer-events: auto; } #touch .combat, #touch .top { pointer-events: none; }
+.zone { position: absolute; left: calc(var(--sl) + var(--s) * 17); bottom: 0; width: calc(42% - var(--sl) - var(--s) * 17); height: 64%; }
+.stick { position: absolute; left: calc(var(--s) * 5); bottom: calc(var(--sb) + var(--s) * 6); width: calc(var(--s) * 36); height: calc(var(--s) * 36); border-radius: 50%; border: 2px solid rgb(185 255 210 / .45); background: radial-gradient(circle, transparent 11%, rgb(185 255 210 / .22) 12%, transparent 14%), var(--glass); opacity: .6; pointer-events: none; }
+.knob { position: absolute; left: 50%; top: 50%; width: 42%; height: 42%; margin: -21%; border-radius: 50%; background: rgb(185 255 210 / .4); border: 2px solid var(--hud); }
+.zone.down .stick { opacity: 1; } .zone.down .knob { background: rgb(185 255 210 / .7); }
+.throttle { position: absolute; left: calc(var(--sl) + 12px); bottom: calc(var(--sb) + var(--s) * 6); width: calc(var(--s) * 12); min-width: 44px; height: min(58%, 270px); border-radius: 6px; border: 2px solid rgb(185 255 210 / .45); background: var(--glass); }
+.throttle i { position: absolute; left: 0; right: 0; pointer-events: none; }
+.throttle .burn { top: 0; height: 16%; background: rgb(255 194 61 / .3); border-bottom: 2px solid #ffc23d; }
+.throttle .fill { bottom: 0; height: 100%; transform: scaleY(var(--fill, 0)); transform-origin: bottom; background: rgb(185 255 210 / .28); } .throttle.ab .fill { background: rgb(255 194 61 / .45); }
+.throttle .fuel { left: auto; right: -9px; width: 4px; bottom: 0; height: 100%; transform: scaleY(var(--fuel, 1)); transform-origin: bottom; background: #ffc23d; } .throttle.dry .fuel { background: var(--warn); }
+.throttle .lever { left: -5px; right: -5px; height: 14px; margin-bottom: -7px; bottom: calc(var(--pos, 0) * 100%); border-radius: 4px; background: var(--hud); box-shadow: 0 1px 5px rgb(0 0 0 / .5); } .throttle.ab .lever { background: #ffc23d; }
+.throttle span { position: absolute; left: 0; right: 0; bottom: 4px; text-align: center; font: 700 11px/1 var(--mono); text-shadow: 0 0 3px #04100f; pointer-events: none; }
+.tb { position: absolute; display: grid; place-content: center; gap: 2px; padding: 0; border-radius: 50%; border: 2px solid rgb(185 255 210 / .55); background: var(--glass); color: var(--hud); text-align: center; text-shadow: 0 1px 3px rgb(0 0 0 / .6); }
+.tb b { font: 700 max(12px, calc(var(--s) * 4.1))/1 var(--head); letter-spacing: .02em; } .tb small { font: 700 max(11px, calc(var(--s) * 3.7))/1 var(--mono); } .tb small:empty { display: none; }
+.tb.down { background: rgb(185 255 210 / .5); border-color: #fff; color: #fff; transform: scale(.94); }
+.tb.empty { opacity: .4; }
+.combat .tb { right: calc(var(--sr) + var(--s) * var(--x)); bottom: calc(var(--sb) + var(--s) * var(--y)); width: calc(var(--s) * var(--d)); height: calc(var(--s) * var(--d)); }
+.combat .guns { --x: 3; --y: 4; --d: 26; } .combat .guns b { font-size: calc(var(--s) * 5.4); }
+.combat .missile { --x: 32; --y: 3; --d: 20; } .combat .flare { --x: 26; --y: 26; --d: 18; } .combat .lock { --x: 4; --y: 33; --d: 18; }
+/* Progress ring: seeker lock on the missile button, cooldown on the flares. */
+.missile::before, .flare::before { content: ""; position: absolute; inset: -6px; border-radius: 50%; pointer-events: none; background: conic-gradient(#ffc23d calc(var(--ring, 0) * 360deg), transparent 0); -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 5px), #000 calc(100% - 4px)); mask: radial-gradient(closest-side, transparent calc(100% - 5px), #000 calc(100% - 4px)); }
+.missile.locked { background: rgb(255 90 67 / .72); border-color: #fff; color: #fff; } .missile.locked::before { background: var(--warn); }
+.flare.warn { border-color: #fff; color: #fff; animation: alarm .5s steps(2, jump-none) infinite; }
+@keyframes alarm { from { background: rgb(255 90 67 / .75); } to { background: var(--glass); } }
+.tb.lock.on { background: rgb(255 194 61 / .75); border-color: #ffc23d; color: #15191b; text-shadow: none; }
+.top { position: absolute; top: calc(var(--st) + 8px); right: calc(var(--sr) + 10px); display: flex; gap: 6px; }
+.tb.small { position: static; min-width: 50px; height: 44px; padding: 0 7px; border-radius: 6px; border-width: 1.5px; } .tb.small b { font-size: 14px; }
+.tb.skip { left: 50%; margin-left: -80px; bottom: calc(var(--sb) + 14px); width: 160px; height: 52px; border-radius: 6px; } .tb.skip b { font-size: 19px; }
+#touch.dead .zone, #touch.dead .throttle, #touch.dead .combat { display: none; }
+
+/* Short screens: a phone on its side. The board spreads out so Launch stays in reach. */
+@media (max-height: 540px) and (orientation: landscape) {
+  html, body { font-size: 17px; }
+  #lobby, #pause, #scores { padding: 8px 12px; }
+  #lobby .board, #pause .board { width: min(820px, 100%); }
+  #lobby .board { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-content: start; }
+  .board header { padding: 8px 16px; } #lobby h1, #pause h1 { font-size: 30px; } #lobby header p { display: none; }
+  #lobby header, #lobby nav { border-bottom: 2px solid var(--ink); } #lobby nav { padding: 0 8px; } nav button { font-size: 19px; }
+  .board > .fs { position: static; margin: 0; padding: 0 12px 0 0; border-bottom: 2px solid var(--ink); display: grid; align-items: center; align-self: stretch; } .fs button { min-height: 40px; }
+  .board > .fs .tip { top: 56px; right: 12px; }
+  #lobby .body { grid-column: 1 / -1; padding: 10px 16px 0; gap: 8px 16px; }
+  .body.tab-solo, .body.tab-online { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; }
+  .body.tab-solo .plan { grid-row: span 3; max-height: 168px; background: #c6cec9; }
+  .body.tab-online > .two:not(.rosters), .body.tab-online > .err, .body.tab-online > .note:only-child { grid-column: 1 / -1; }
+  .body.tab-solo > .go, .body.tab-online > .go { grid-column: 1 / -1; position: sticky; bottom: 0; z-index: 2; margin-bottom: 8px; box-shadow: 0 0 0 8px var(--paper); }
+  .body.tab-controls, .body.tab-settings { padding-bottom: 14px !important; }
+  .settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px !important; }
+  .field { grid-template-columns: 84px minmax(0, 1fr); gap: 8px; } .settings .field { grid-template-columns: 104px minmax(0, 1fr); }
+  .seg button { font-size: 17px; padding: 0 3px; } .team { min-height: 48px; font-size: 23px; } .go { min-height: 52px; font-size: 26px; }
+  .roster li { padding: 2px 0; } .keys { font-size: 16px; } .keys th, .keys td { padding-block: 4px; }
+  #pause .body { padding: 10px 16px 14px; gap: 8px 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #pause .body > * { grid-column: 1 / -1; } #pause .go:has(+ .fs), #pause .fs { grid-column: auto; } #pause .fs button { min-height: 52px; }
+  .wide h1 { font-size: 30px; } .wide header { margin-bottom: 8px; } .tally b { font-size: 30px; } .tally { font-size: 19px; }
+  .wide > .two { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0 16px 8px; gap: 8px 16px; }
+  .score { font-size: 15px; } .score th, .score td { padding: 2px 5px 2px 0; } .score td:first-child { padding-left: 4px; }
+  .mvp { padding: 6px 12px; } .mvp strong { font-size: 24px; } .mvp p, .mvp .lab { font-size: 15px; }
+  .next { padding: 0 16px 10px; gap: 6px; } .wide > .note { padding: 0 16px 10px; }
+}
+@media (max-height: 540px) and (max-width: 700px) and (orientation: landscape) {
+  .settings { grid-template-columns: minmax(0, 1fr); } #lobby nav button { padding-inline: 6px; font-size: 18px; }
+}
+@media (prefers-reduced-motion: reduce) { .phone, .flare.warn { animation: none; } .phone { transform: rotate(-90deg); } .flare.warn { background: rgb(255 90 67 / .75); } }

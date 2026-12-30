@@ -5,7 +5,7 @@ Three.js (WebGL 2), TypeScript, Vite, and an authoritative Node and Socket.io se
 
 ## Run
 
-Needs Node 20.19 or newer and desktop Chrome.
+Needs Node 20.19 or newer. Plays in desktop Chrome, and with touch controls in Safari on iOS and Chrome on Android.
 
 ```bash
 npm install
@@ -22,7 +22,8 @@ create a room, and share the four-letter code.
 | `npm run test:sim` | Plays 12 full bot matches without graphics and prints balance figures |
 | `npm run test:net` | Two clients fly through simulated lag (`LAG=60` ms each way). Start the server first |
 
-Add `?stats` to the address for frame rate, draw calls and triangles.
+Add `?stats` to the address for frame rate, draw calls and triangles. Settings has a plain FPS counter for phones.
+To try a phone, run `npm run dev` and open the "Network" address on it.
 
 ## Deploy
 
@@ -52,6 +53,32 @@ Or skip the split: run `npm install --include=dev && npm run build`, then `npm s
 | Camera, look back | V, hold B | Y, hold right stick |
 | Scores, pause | Hold Tab, Esc | View, Menu |
 
+### Touch
+
+Touch controls appear by themselves on phones and tablets. Settings can force them on or off.
+
+| Action | Touch |
+|---|---|
+| Pitch and roll | Left thumb, anywhere in the lower left. Pull down to climb (Invert pitch swaps it) |
+| Throttle, afterburner | Slider at the left edge. The yellow zone at the top is the afterburner |
+| Guns, launch | Hold Guns |
+| Missile | Tap when the button turns red |
+| Flares | Tap when it flashes |
+| Target | Locks the nearest enemy ahead, leans the camera towards it and eases the nose onto it |
+| Camera, look back | Tap View, hold View |
+| Scores, pause | Hold Scores, tap Menu |
+
+There is no touch rudder. Keyboard and controller keep working at the same time: whichever moved the throttle last owns it.
+iPhones may not let a page go full screen. Share, Add to Home Screen gives the same result.
+
+### Phone graphics
+
+Phones have their own version of each preset (`src/engine/Quality.ts`) and start on Low, or on Balanced if the hardware
+looks strong. Pixel ratio is capped at 1.5, and at 1.0 on Low. Low also turns off planar reflections and light shafts,
+and cuts clouds, particles and wreckage.
+
+### Full screen on desktop
+
 Chrome closes a tab on Ctrl+W, and a page can only prevent that in full screen. The game goes full screen
 at launch for that reason. In a window, use X to throttle down.
 
@@ -69,9 +96,9 @@ src/
   engine/            Scene  Renderer  PostProcessing  VolumetricLights  PlanarReflections
                      ProceduralPBR  Atmosphere  Sky  Ocean  Clouds  Islands  Quality
   entities/          Jet  JetGeometry  Carrier  Projectile  Missile  ParticleSystem  Trails
-  input/             InputManager (keyboard, mouse, Gamepad API, rumble)
+  input/             InputManager (keyboard, mouse, Gamepad API, touch, rumble)
   audio/             AudioEngine (all sound is synthesised)
-  ui/                HUD  Lobby  Scoreboard  Settings  dom  style.css
+  ui/                HUD  TouchControls  Lobby  Scoreboard  Settings  device  fullscreen  dom  style.css
 ```
 
 ## How it works

@@ -2,6 +2,7 @@ import { type PerspectiveCamera, Vector3 } from 'three';
 import { FLARE, GUN, LAUNCH_WINDOW, MISSILE, TEAM_NAMES, TOTAL_ROUNDS } from '../sim/constants';
 import { clamp, solveLead } from '../sim/math';
 import type { JetState, WorldView } from '../sim/types';
+import { safeInsets } from './device';
 import { carrierPos, ISLANDS, launchTime } from '../sim/worldgen';
 
 const INK = '#b9ffd2', WARN = '#ff5a43', AMBER = '#ffc23d', TEAM = ['#9ad0ff', '#ff806c'];
@@ -9,7 +10,7 @@ const FONT = '"B612 Mono", ui-monospace, monospace', HEAD = '"Saira Extra Conden
 const v = new Vector3(), a = new Vector3(), f = new Vector3(), r = new Vector3();
 interface Pt { x: number; y: number; ok: boolean }
 
-export interface HudInfo { me: number; follow: number; ping: number; online: boolean; stick: { x: number; y: number } | null; pad: boolean; pullUp: boolean; fastForward: boolean; debug: string }
+export interface HudInfo { me: number; follow: number; ping: number; online: boolean; stick: { x: number; y: number } | null; pad: boolean; pullUp: boolean; fastForward: boolean; debug: string; touch: boolean; invert: boolean }
 
 /** Conformal head-up display on a 2D canvas: symbols sit on the real things they describe. */
 export class HUD {
@@ -18,6 +19,10 @@ export class HUD {
   private w = 0;
   private h = 0;
   private u = 1;
+  private px = 12; // smallest text
+  private safe = { t: 0, r: 0, b: 0, l: 0 };
+  /** Rearranges the display around the on-screen controls: corners free, numbers on the buttons. */
+  touch = false;
   private cam!: PerspectiveCamera;
   private feed: { text: string; col: string; t: number }[] = [];
   private notes: { text: string; col: string; t: number }[] = [];
@@ -32,7 +37,10 @@ export class HUD {
     this.w = innerWidth; this.h = innerHeight;
     this.canvas.width = this.w * d; this.canvas.height = this.h * d;
     this.c.setTransform(d, 0, 0, d, 0, 0);
-    this.u = clamp(Math.min(this.h / 860, this.w / 1100), 0.82, 1.35);
+    this.safe = safeInsets();
+    const small = this.touch || this.h < 520;
+    this.u = small ? clamp(Math.min(this.h / 620, this.w / 1150), 0.5, 1.1) : clamp(Math.min(this.h / 860, this.w / 1100), 0.82, 1.35);
+    this.px = small ? 10 : 12;
   }
   push(text: string, col: string) { this.feed.push({ text, col, t: 6 }); if (this.feed.length > 6) this.feed.shift(); }
   note(text: string, col = INK) { this.notes = [{ text, col, t: 2.4 }]; }
@@ -49,7 +57,7 @@ export class HUD {
   }
   private text(s: string, x: number, y: number, size: number, col = INK, align: CanvasTextAlign = 'left', font = FONT, weight = 400) {
     const c = this.c;
-    c.font = `${weight} ${Math.max(12, size * this.u)}px ${font}`; c.textAlign = align; c.textBaseline = 'middle';
+    c.font = `${weight} ${Math.max(this.px, size * this.u)}px ${font}`; c.textAlign = align; c.textBaseline = 'middle';
     c.lineWidth = 2; c.strokeStyle = 'rgba(4,14,16,.4)'; c.strokeText(s, x, y);
     c.fillStyle = col; c.fillText(s, x, y);
   }
@@ -74,7 +82,7 @@ export class HUD {
       this.markers(view, j, own);
       if (own && j.mode === 'air') this.aiming(view, j);
       this.gauges(j, own);
-      if (own && j.mode === 'air') this.weapons(j);
+      if (own && j.mode === 'air') { if (this.touch) this.hull(j); else this.weapons(j); }
       this.radar(view, j);
     }
     this.score(view, info);
@@ -175,21 +183,22 @@ export class HUD {
   }
 
   private gauges(j: JetState, own: boolean) {
-    const c = this.c, u = this.u, cy = this.h * 0.5, dx = Math.min(this.w * 0.27, 350 * u), L = this.w / 2 - dx, R = this.w / 2 + dx;
+    const c = this.c, u = this.u, cy = this.h * (this.touch ? 0.4 : 0.5), dx = Math.min(this.w * (this.touch ? 0.2 : 0.27), 350 * u), half = (this.touch ? 60 : 96) * u, L = this.w / 2 - dx, R = this.w / 2 + dx;
     const speed = j.vel.length() * 1.944, alt = Math.max(0, j.rpos.y) * 3.281, slow = j.mode === 'air' && speed < 135;
     const tape = (x: number, val: number, step: number, px: number, side: number, label: string, col: string) => {
-      c.save(); c.beginPath(); c.rect(x - 90 * u, cy - 96 * u, 180 * u, 192 * u); c.clip(); c.globalAlpha = 0.6;
-      for (let k = Math.floor((val - (96 * u) / px) / step) * step; k <= val + (96 * u) / px; k += step) { if (k < 0) continue; const y = cy - (k - val) * px, big = Math.round(k / step) % 5 === 0; this.path([[x, y], [x + side * (big ? 12 : 6) * u, y]]); this.stroke(INK, 1.1); if (big && Math.abs(y - cy) > 19 * u) this.text(String(k), x + side * 18 * u, y, 11, INK, side > 0 ? 'left' : 'right'); }
+      c.save(); c.beginPath(); c.rect(x - 90 * u, cy - half, 180 * u, half * 2); c.clip(); c.globalAlpha = 0.6;
+      for (let k = Math.floor((val - half / px) / step) * step; k <= val + half / px; k += step) { if (k < 0) continue; const y = cy - (k - val) * px, big = Math.round(k / step) % 5 === 0; this.path([[x, y], [x + side * (big ? 12 : 6) * u, y]]); this.stroke(INK, 1.1); if (big && Math.abs(y - cy) > 19 * u) this.text(String(k), x + side * 18 * u, y, 11, INK, side > 0 ? 'left' : 'right'); }
       c.restore();
       const bw = 66 * u, bx = side > 0 ? x + 8 * u : x - 8 * u - bw;
       c.fillStyle = 'rgba(4,16,18,.5)'; c.fillRect(bx, cy - 14 * u, bw, 28 * u); c.beginPath(); c.rect(bx, cy - 14 * u, bw, 28 * u); this.stroke(col, 1.5);
       this.text(String(Math.round(val)), side > 0 ? bx + bw - 7 * u : bx + bw - 7 * u, cy + 1, 16, col, 'right', FONT, 700);
-      this.text(label, bx + bw / 2, cy - 112 * u, 11, INK, 'center');
+      this.text(label, bx + bw / 2, cy - half - 16 * u, 11, INK, 'center');
     };
     tape(L, speed, 10, 1.05 * u, -1, 'KT', slow ? WARN : INK);
     tape(R, alt, 100, 0.105 * u, 1, 'FT', j.mode === 'air' && alt < 500 ? AMBER : INK);
     if (!own) return;
-    this.text(`G ${j.g.toFixed(1)}`, L - 8 * u, cy + 118 * u, 14, Math.abs(j.g) > 8 ? AMBER : INK, 'right');
+    this.text(`G ${j.g.toFixed(1)}`, L - 8 * u, cy + half + 22 * u, 14, Math.abs(j.g) > 8 ? AMBER : INK, 'right');
+    if (this.touch) return; // the slider shows throttle and fuel
     this.text(`AOA ${Math.round((j.alpha * 180) / Math.PI)}`, L - 8 * u, cy + 138 * u, 11, j.alpha > 0.27 ? AMBER : INK, 'right');
     // Throttle, with the afterburner zone above the notch.
     const tx = L - 116 * u, th = 192 * u, ty = cy - 96 * u, notch = th * 0.2;
@@ -201,8 +210,15 @@ export class HUD {
     c.fillStyle = 'rgba(4,16,18,.42)'; c.fillRect(tx - 10 * u, ty, 4 * u, th); c.fillStyle = j.fuel < 20 ? WARN : AMBER; c.fillRect(tx - 10 * u, ty + th * (1 - j.fuel / 100), 4 * u, (th * j.fuel) / 100);
   }
 
+  /** Touch layout: ammunition is on the buttons, so only the hull is left to show. */
+  private hull(j: JetState) {
+    const c = this.c, u = this.u, w = 150 * u, x = this.w / 2 - w / 2, y = this.h - this.safe.b - 16 * u, hp = clamp(j.hp / 100, 0, 1), col = hp < 0.35 ? WARN : hp < 0.65 ? AMBER : INK;
+    c.fillStyle = 'rgba(4,16,18,.45)'; c.fillRect(x, y, w, 8 * u); c.fillStyle = col; c.fillRect(x, y, w * hp, 8 * u);
+    this.text('HULL', x, y - 11 * u, 11); this.text(`${Math.ceil(j.hp)}`, x + w, y - 11 * u, 11, col, 'right');
+  }
+
   private weapons(j: JetState) {
-    const c = this.c, u = this.u, x = this.w - 26 * u, y = this.h - 122 * u;
+    const c = this.c, u = this.u, x = this.w - this.safe.r - 26 * u, y = this.h - this.safe.b - 122 * u;
     this.text('GUN', x - 150 * u, y, 12); this.text(String(j.ammo), x, y, 21, j.ammo < 80 ? WARN : INK, 'right', FONT, 700);
     const pips = (label: string, n: number, max: number, yy: number, cd: boolean) => { this.text(label, x - 150 * u, yy, 12); for (let k = 0; k < max; k++) { const w = 7 * u, px = x - (max - k) * 11 * u + 4 * u; c.beginPath(); c.rect(px, yy - 7 * u, w, 14 * u); if (k < n) { c.fillStyle = cd ? AMBER : INK; c.fill(); } this.stroke(INK, 0.9); } };
     pips('MSL', j.missiles, MISSILE.count, y + 28 * u, j.missileCd > 0);
@@ -213,7 +229,7 @@ export class HUD {
   }
 
   private radar(view: WorldView, j: JetState) {
-    const c = this.c, u = this.u, R = 84 * u, cx = 26 * u + R, cy = this.h - 26 * u - R, range = 4200;
+    const c = this.c, u = this.u, R = (this.touch ? 74 : 84) * u, cx = this.safe.l + (this.touch ? 14 : 26) * u + R, cy = this.touch ? this.safe.t + 28 * u + R : this.h - this.safe.b - 26 * u - R, range = 4200;
     f.set(0, 0, -1).applyQuaternion(j.rquat);
     const hd = Math.atan2(f.x, -f.z), cs = Math.cos(hd), sn = Math.sin(hd);
     const at = (x: number, z: number): [number, number, number] => { const dx = x - j.rpos.x, dz = z - j.rpos.z; const px = ((dx * cs + dz * sn) / range) * R, py = ((-dx * sn + dz * cs) / range) * R; return [cx + px, cy + py, Math.hypot(px, py)]; };
@@ -239,7 +255,7 @@ export class HUD {
   }
 
   private score(view: WorldView, info: HudInfo) {
-    const c = this.c, u = this.u, m = view.match, cx = this.w / 2, y = 30 * u;
+    const c = this.c, u = this.u, m = view.match, cx = this.w / 2, y = this.safe.t + 30 * u;
     const s = Math.floor(m.roundTime), clock = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
     this.text(clock, cx, y, 17, INK, 'center', FONT, 700);
     this.text(`Round ${Math.max(1, m.round)} of ${TOTAL_ROUNDS}`, cx, y + 21 * u, 14, INK, 'center', HEAD, 600);
@@ -248,10 +264,12 @@ export class HUD {
       this.text(String(m.wins[t]), cx + d * 62 * u, y + 2 * u, 34, TEAM[t], 'center', HEAD, 800);
       view.jets.filter((j) => j.team === t).forEach((j, k) => { const x = cx + d * (96 + k * 19) * u; this.path([[x, y - 11 * u], [x + 7.5 * u, y + 8 * u], [x, y + 4 * u], [x - 7.5 * u, y + 8 * u]], true); if (j.mode === 'dead') { c.globalAlpha = 0.6; this.stroke(TEAM[t], 0.8); c.globalAlpha = 1; } else { c.lineWidth = 2; c.strokeStyle = 'rgba(4,14,16,.5)'; c.stroke(); c.fillStyle = TEAM[t]; c.fill(); } });
     }
-    this.feed.forEach((x, k) => { c.globalAlpha = clamp(x.t, 0, 1); this.text(x.text, this.w - 24 * u, 30 * u + k * 21 * u, 16, x.col, 'right', HEAD, 600); });
+    const feedY = this.safe.t + (this.touch ? 56 + 14 * u : 30 * u); // touch: below the row of small buttons
+    this.feed.slice(this.touch ? -3 : 0).forEach((x, k) => { c.globalAlpha = clamp(x.t, 0, 1); this.text(x.text, this.w - this.safe.r - (this.touch ? 12 : 24 * u), feedY + k * 21 * u, 16, x.col, 'right', HEAD, 600); });
     c.globalAlpha = 0.7;
-    if (info.online) this.text(`${Math.round(info.ping)} ms`, 24 * u, 26 * u, 11);
-    if (info.debug) this.text(info.debug, 24 * u, 42 * u, 11);
+    const tx = this.safe.l + (this.touch ? 176 : 24) * u, ty = this.safe.t + 26 * u; // touch: beside the radar
+    if (info.online) this.text(`${Math.round(info.ping)} ms`, tx, ty, 11);
+    if (info.debug) this.text(info.debug, tx, ty + Math.max(12, 16 * u), 11);
     c.globalAlpha = 1;
   }
 
@@ -264,24 +282,24 @@ export class HUD {
     if (me.mode === 'dead') {
       big('Aircraft lost', this.h * 0.7, WARN, 34);
       this.text(j !== me ? `Watching ${j.name}` : 'Your squad fights on', cx, this.h * 0.7 + 30 * u, 14, INK, 'center');
-      if (!info.online) this.text(info.fastForward ? 'Skipping ahead' : info.pad ? 'Hold A to skip ahead' : 'Hold Enter to skip ahead', cx, this.h * 0.7 + 52 * u, 13, AMBER, 'center');
+      if (!info.online) this.text(info.fastForward ? 'Skipping ahead' : info.touch ? 'Hold Skip ahead to speed up' : info.pad ? 'Hold A to skip ahead' : 'Hold Enter to skip ahead', cx, this.h * 0.7 + 52 * u, 13, AMBER, 'center');
       return;
     }
     if (me.mode === 'deck') {
       const wait = launchTime(me.slot, m.doctrine[me.team]) - m.roundTime, y = this.h * 0.7;
-      const up = info.pad ? 'Right stick up' : 'Hold Shift', fire = info.pad ? 'Right trigger' : 'Space';
+      const up = info.touch ? 'Slider up' : info.pad ? 'Right stick up' : 'Hold Shift', fire = info.pad ? 'Right trigger' : 'Space';
       if (me.throttle < 0.62) big(`${up}: throttle up`, y, AMBER);
       else if (wait > 0) big(`Hold for launch ${Math.ceil(wait)}`, y, INK);
-      else big(`${fire}: launch`, y, blink ? '#fff' : AMBER);
+      else big(info.touch ? 'Tap Launch' : `${fire}: launch`, y, blink ? '#fff' : AMBER);
       const wave = m.doctrine[me.team] === 'staggered' ? (me.slot % 2 ? 'Staggered launch, wave 2' : 'Staggered launch, wave 1') : 'Squad launches together';
       this.text(wait > 0 ? wave : `Deck crew fires for you in ${Math.max(0, Math.ceil(LAUNCH_WINDOW + wait))}`, cx, y + 30 * u, 13, INK, 'center');
       return;
     }
-    if (me.mode === 'catapult' || me.airTime < 4) { big('Ease the nose up', this.h * 0.7, me.pos.y < 24 && me.airTime > 0.8 ? WARN : AMBER); this.text(info.pad ? 'Pull the left stick back' : 'Hold S, the down arrow, or move the mouse up', cx, this.h * 0.7 + 30 * u, 13, INK, 'center'); }
+    if (me.mode === 'catapult' || me.airTime < 4) { big('Ease the nose up', this.h * 0.7, me.pos.y < 24 && me.airTime > 0.8 ? WARN : AMBER); this.text(info.touch ? (info.invert ? 'Push the stick up' : 'Pull the stick down') : info.pad ? 'Pull the left stick back' : 'Hold S, the down arrow, or move the mouse up', cx, this.h * 0.7 + 30 * u, 13, INK, 'center'); }
     const y = this.h * 0.33;
     if (me.oob >= 0) big(`Leaving the combat area: turn back ${Math.ceil(me.oob)}`, y, blink ? WARN : AMBER);
     else if (info.pullUp && blink) big('PULL UP', y, WARN, 40);
-    else if (me.threat >= 0 && blink) big(`MISSILE ${(me.threat / 1000).toFixed(1)}   ${info.pad ? 'B' : 'G'}: flares`, y, WARN);
+    else if (me.threat >= 0 && blink) big(`MISSILE ${(me.threat / 1000).toFixed(1)}   ${info.touch ? 'Tap flares' : `${info.pad ? 'B' : 'G'}: flares`}`, y, WARN);
     else if (me.stalled && blink) big('STALL: nose down, add power', y, AMBER);
   }
   static teamColor = (t: number) => TEAM[t];

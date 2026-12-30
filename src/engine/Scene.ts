@@ -9,7 +9,7 @@ import { buildIslands } from './Islands';
 import { Ocean } from './Ocean';
 import { PlanarReflections } from './PlanarReflections';
 import { PostProcessing } from './PostProcessing';
-import { QUALITY, type QualityName } from './Quality';
+import { qualityFor, type QualitySettings } from './Quality';
 import { createRenderer } from './Renderer';
 import { Sky } from './Sky';
 
@@ -27,7 +27,7 @@ export class GameScene {
   private shade = 0;
   private shadeGoal = 0;
   private shadeT = 0;
-  private quality: QualityName = 'balanced';
+  private quality: QualitySettings = qualityFor('balanced', false);
   private far = new Vector3();
 
   constructor(canvas: HTMLCanvasElement) {
@@ -51,12 +51,13 @@ export class GameScene {
     this.post = new PostProcessing(this.renderer, s, this.camera);
   }
 
-  setQuality(name: QualityName) {
-    this.quality = name;
-    const q = QUALITY[name];
+  setQuality(q: QualitySettings) {
+    this.quality = q;
     this.post.apply(q);
     this.ocean.setDetail(q.oceanDetail);
     this.clouds.setDensity(q.clouds);
+    this.reflections.enabled = q.reflection > 0;
+    this.ocean.setMirror(this.reflections.enabled);
     this.reflections.everyNth = q.reflectEvery;
     this.reflections.hidden = [this.ocean.mesh, this.ocean.foam, ...(q.reflectClouds ? [] : [this.clouds.mesh])];
     this.sun.shadow.mapSize.setScalar(q.shadow);
@@ -65,7 +66,7 @@ export class GameScene {
     this.resize();
   }
   resize() {
-    const w = window.innerWidth, h = window.innerHeight, q = QUALITY[this.quality];
+    const w = window.innerWidth, h = window.innerHeight, q = this.quality;
     const ratio = Math.min(q.pixelRatio, window.devicePixelRatio * (q.pixelRatio < 1 ? q.pixelRatio : 1));
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h);

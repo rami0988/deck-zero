@@ -79,6 +79,9 @@ export class Clouds {
       f[i * 2] = p.rot; f[i * 2 + 1] = p.h;
     });
     this.mesh.count = list.length;
+    // Send only the puffs in use to the GPU.
+    this.mesh.instanceMatrix.clearUpdateRanges(); this.mesh.instanceMatrix.addUpdateRange(0, list.length * 16);
+    this.info.clearUpdateRanges(); this.info.addUpdateRange(0, list.length * 2);
     this.mesh.instanceMatrix.needsUpdate = true;
     this.info.needsUpdate = true;
   }

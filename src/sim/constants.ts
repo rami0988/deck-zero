@@ -21,6 +21,7 @@ export const DECK_Y = 19;
 export const GEAR_H = 2.3;
 export const CARRIER_SPEED = 9;
 
+export const THROTTLE_RATE = 0.75; // full travel per second at full input
 export const FLIGHT = {
   g: 9.81,
   thrustDry: 23,

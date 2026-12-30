@@ -10,6 +10,7 @@ export class PlanarReflections {
   readonly matrix = new Matrix4();
   hidden: Object3D[] = [];
   everyNth = 1;
+  enabled = true;
   private cam = new PerspectiveCamera();
   private frame = 0;
   private plane = new Plane();
@@ -19,6 +20,7 @@ export class PlanarReflections {
   setSize(w: number, h: number) { this.target.setSize(Math.max(16, w | 0), Math.max(16, h | 0)); }
 
   render(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera) {
+    if (!this.enabled) return;
     if (this.frame++ % this.everyNth) return;
     const c = this.cam;
     camera.updateMatrixWorld();

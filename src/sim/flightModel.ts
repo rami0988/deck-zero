@@ -1,5 +1,5 @@
 import { Quaternion, Vector3 } from 'three';
-import { CEILING, DECK_Y, FLIGHT as F, GEAR_H, LAUNCH_WINDOW } from './constants';
+import { CEILING, DECK_Y, FLIGHT as F, GEAR_H, LAUNCH_WINDOW, THROTTLE_RATE } from './constants';
 import { clamp, damp, smoothstep } from './math';
 import { carrierHeight, carrierYaw, LANES, lanePose, launchTime } from './worldgen';
 import type { Doctrine, InputFrame, JetState } from './types';
@@ -19,7 +19,7 @@ export type StepNote = 'none' | 'catapult' | 'airborne';
 export function stepJet(j: JetState, i: InputFrame, dt: number, roundTime: number, doctrine: Doctrine): StepNote {
   if (j.mode === 'dead') return 'none';
 
-  j.throttle = clamp(j.throttle + clamp(i.throttle, -1, 1) * 0.75 * dt, 0, 1);
+  j.throttle = clamp(j.throttle + clamp(i.throttle, -1, 1) * THROTTLE_RATE * dt, 0, 1);
   j.abOn = i.ab && j.throttle > 0.97 && j.fuel > 0.5;
   j.fuel = clamp(j.fuel + (j.abOn ? -F.fuelBurn : F.fuelRegen) * dt, 0, 100);
   j.gunCd = Math.max(0, j.gunCd - dt);

@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
 import { AudioEngine } from './audio/AudioEngine';
-import { QUALITY } from './engine/Quality';
+import { qualityFor } from './engine/Quality';
 import { GameScene } from './engine/Scene';
 import { Jet } from './entities/Jet';
 import { Missiles } from './entities/Missile';
@@ -11,16 +11,19 @@ import { InputManager } from './input/InputManager';
 import { LocalSession } from './net/LocalSession';
 import { MultiplayerManager } from './net/MultiplayerManager';
 import type { Session } from './net/Session';
-import { MAX_TEAM, TEAM_NAMES } from './sim/constants';
-import { clamp, damp, smoothstep } from './sim/math';
+import { GUN, MAX_TEAM, MISSILE, TEAM_NAMES } from './sim/constants';
+import { clamp, damp, smoothstep, solveLead } from './sim/math';
 import type { Doctrine, JetState, SimEvent, Team, WorldView } from './sim/types';
 import { World } from './sim/World';
 import { carrierHeight, lanePose, terrainHeight } from './sim/worldgen';
+import { isTouchDevice, lockGestures, onDeviceChange, setHaptics, touchWanted } from './ui/device';
 import { el } from './ui/dom';
+import { canLockLandscape, enterFullscreen, fullscreenButton } from './ui/fullscreen';
 import { HUD } from './ui/HUD';
 import { Lobby } from './ui/Lobby';
 import { Scoreboard } from './ui/Scoreboard';
 import { controlsTable, loadSettings, saveSettings, settingsPanel } from './ui/Settings';
+import { TouchControls } from './ui/TouchControls';
 
 const v = new Vector3(), f = new Vector3(), up = new Vector3(), q = new Quaternion();
 
@@ -35,6 +38,10 @@ export class Game {
   private mp = new MultiplayerManager(import.meta.env.VITE_SERVER_URL || undefined); // empty = same address as the page
   private lobby: Lobby;
   private scores: Scoreboard;
+  private touch: TouchControls;
+  /** Covers the game while a phone is held upright. */
+  private rotate = el('div', { id: 'rotate', hidden: true, role: 'alertdialog', 'aria-label': 'Rotate device to landscape' });
+  private portraitOk = false;
   private pauseUi = el('div', { id: 'pause', hidden: true });
   private fx = new ParticleSystem();
   private tracers = new Projectiles();
@@ -52,6 +59,8 @@ export class Game {
   private deadFor = 0;
   private wreck = new Vector3();
   private beepAt = -1;
+  private lean = 0;
+  private frozen = false;
   private smokeT = 0;
   private fps = 60;
   private vote: Doctrine = 'together';
@@ -68,7 +77,7 @@ export class Game {
       create: () => this.mp.join(this.settings.name, '', true),
       join: (code) => this.mp.join(this.settings.name, code, false),
       leave: () => { this.mp.leave(); this.lobby.setOnline(null, ''); },
-      set: (m) => { if (m.vote) this.vote = m.vote; this.mp.set(m); },
+      set: (m) => { if (m.ready && this.input.touch.ui && this.settings.fullscreen) void enterFullscreen(true); /* the match starts later, without a tap to allow it */ if (m.vote) this.vote = m.vote; this.mp.set(m); },
       rules: (m) => this.mp.rules(m),
       settingsChanged: () => this.applySettings(),
       click: () => { this.audio.unlock(); this.audio.click(); },
@@ -80,7 +89,13 @@ export class Game {
       myVote: () => this.vote,
       online: () => !!this.session?.online,
     });
-    ui.append(this.hud.canvas, this.lobby.root, this.scores.root, this.pauseUi);
+    this.input.throttleNow = () => this.session?.view.jets[this.session.me].throttle ?? 0;
+    this.touch = new TouchControls(this.input, { pause: () => this.input.onAction('pause'), camera: () => this.input.onAction('camera'), lock: (on) => { if (on) this.snapTarget(); } });
+    this.rotate.append(el('i', { class: 'phone' }), el('h1', {}, 'Rotate device to landscape'),
+      el('p', {}, 'Deck Zero is flown with the screen on its side.'),
+      ...(canLockLandscape() ? [el('button', { type: 'button', class: 'go', onclick: () => void enterFullscreen(true) }, 'Rotate for me')] : []),
+      el('button', { type: 'button', class: 'plainlink', onclick: () => { this.portraitOk = true; this.layout(); } }, 'Continue upright'));
+    ui.append(this.hud.canvas, this.touch.root, this.lobby.root, this.scores.root, this.pauseUi, this.rotate);
 
     this.mp.onLobby = (l) => this.lobby.setOnline(l, this.mp.id);
     this.mp.onStart = (s) => this.begin(s);
@@ -97,7 +112,10 @@ export class Game {
     });
     addEventListener('beforeunload', (e) => { if (this.session) e.preventDefault(); }); // Ctrl+W must not kill a match
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.session && !this.session.online) this.setPaused(true); });
-    addEventListener('resize', () => { this.stage.resize(); this.hud.resize(); });
+    const resized = () => { this.stage.resize(); this.layout(); };
+    addEventListener('resize', resized);
+    addEventListener('orientationchange', () => setTimeout(resized, 350)); // Safari reports the new size late
+    onDeviceChange(() => { this.applySettings(); if (!this.lobby.root.hidden) this.lobby.show(true); });
     this.applySettings();
   }
 
@@ -111,11 +129,67 @@ export class Game {
 
   private quality = '';
   private applySettings() {
-    const s = this.settings;
-    if (this.quality !== s.quality) { this.quality = s.quality; this.stage.setQuality(s.quality); this.fx.density = QUALITY[s.quality].particles; }
+    const s = this.settings, mobile = isTouchDevice(), key = `${s.quality} ${mobile}`;
+    if (this.quality !== key) { const q = qualityFor(s.quality, mobile); this.quality = key; this.stage.setQuality(q); this.fx.setDensity(q.particles); }
+    this.input.setTouchUi(touchWanted(s.touch));
+    this.touch.floating = s.stick === 'floating';
+    setHaptics(s.haptics);
+    this.layout();
     this.input.invertY = s.invertY;
     this.input.mouseFlight = s.mouse;
     this.audio.setVolume(s.volume);
+  }
+
+  /** Everything that depends on the shape of the screen or on whether touch controls are in use. */
+  private layout() {
+    const touch = this.input.touch.ui, upright = innerHeight > innerWidth;
+    document.body.classList.toggle('touch', touch);
+    this.hud.touch = touch;
+    this.hud.resize();
+    if (!upright) this.portraitOk = false;
+    this.rotate.hidden = !(touch && isTouchDevice() && upright && !this.portraitOk);
+    this.syncFreeze();
+  }
+
+  /** A solo match stands still behind the pause menu and behind the "rotate" screen. */
+  private syncFreeze() {
+    const s = this.session, frozen = !!s && !s.online && (!this.pauseUi.hidden || !this.rotate.hidden);
+    if (frozen === this.frozen) return;
+    this.frozen = frozen;
+    s?.setPaused(frozen);
+    this.audio.suspend(frozen);
+  }
+
+  /**
+   * Moves the lock to the nearest enemy roughly ahead. The simulation only knows "next target", in
+   * order of angle from the nose, so this works out how many presses that takes.
+   */
+  private snapTarget() {
+    const s = this.session, me = s?.view.jets[s.me];
+    if (!s || !me || me.mode !== 'air') return;
+    f.set(0, 0, -1).applyQuaternion(me.quat);
+    const foes = s.view.jets.filter((o) => o.team !== me.team && o.mode !== 'dead' && o.mode !== 'deck')
+      .map((o) => { v.subVectors(o.pos, me.pos); const d = v.length(); return { id: o.id, d, a: v.divideScalar(d || 1).angleTo(f) }; }).sort((a, b) => a.a - b.a);
+    const best = foes.filter((o) => o.a < 1.2).sort((a, b) => a.d - b.d)[0]; // the simulation drops targets further round than this
+    if (!best) return;
+    const to = foes.indexOf(best), at = foes.findIndex((o) => o.id === me.target);
+    this.input.touch.cycle(at < 0 ? to + 1 : (to - at + foes.length) % foes.length);
+  }
+
+  /** With the target button on, eases the nose onto the lead point. Moving the stick overrides it. */
+  private aimAssist(view: WorldView, me: JetState) {
+    const t = this.input.touch, o = view.jets[me.target];
+    t.assist.pitch = t.assist.yaw = 0;
+    if (!t.ui || !t.padlock || !o || o.mode !== 'air' || me.mode !== 'air' || me.airTime < 4) return;
+    const d = o.rpos.distanceTo(me.rpos);
+    if (d > MISSILE.range || this.pullUp(me, view.match.roundTime)) return;
+    if (d < GUN.speed * GUN.life) solveLead(me.rpos, me.vel, o.rpos, o.vel, GUN.speed, v); else v.copy(o.rpos);
+    v.sub(me.rpos).applyQuaternion(q.copy(me.rquat).invert());
+    const x = Math.atan2(v.x, -v.z), y = Math.atan2(v.y, -v.z), off = Math.hypot(x, y);
+    if (off > 0.3) return;
+    const k = (1 - Math.min(1, Math.hypot(t.x, t.y) * 1.5)) * (1 - smoothstep(0.2, 0.3, off));
+    t.assist.pitch = clamp(y * 4, -0.35, 0.35) * k;
+    t.assist.yaw = clamp(x * 6, -0.8, 0.8) * k;
   }
 
   private startSolo() {
@@ -132,6 +206,9 @@ export class Game {
     this.follow = s.me;
     this.deadFor = 0;
     this.input.enabled = true;
+    this.input.touch.reset();
+    this.frozen = false;
+    lockGestures(this.input.touch.ui);
     this.lobby.show(false);
     this.scores.hide();
     this.pauseUi.hidden = true;
@@ -140,19 +217,23 @@ export class Game {
     this.tracers.clear();
     (document.activeElement as HTMLElement | null)?.blur();
     this.input.capture();
-    if (this.settings.fullscreen && !document.fullscreenElement) {
+    if (this.settings.fullscreen) {
       // In full screen Chrome lets us keep Ctrl+W, so Ctrl can safely be the throttle.
-      document.documentElement.requestFullscreen?.()
-        .then(() => (navigator as unknown as { keyboard?: { lock(k: string[]): Promise<void> } }).keyboard?.lock(['ControlLeft', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyT', 'Tab']))
+      enterFullscreen(this.input.touch.ui)
+        .then((ok) => (ok ? (navigator as unknown as { keyboard?: { lock(k: string[]): Promise<void> } }).keyboard?.lock(['ControlLeft', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyT', 'Tab']) : undefined))
         .catch(() => {});
     }
     const j = s.view.jets[s.me];
     this.camQ.copy(j.rquat);
+    this.lean = 0;
+    this.syncFreeze();
   }
 
   toLobby(leaveRoom: boolean) {
     if (leaveRoom) { this.session?.dispose(); this.mp.leave(); this.lobby.setOnline(null, ''); }
     this.session = null;
+    this.frozen = false;
+    lockGestures(false);
     this.input.enabled = false;
     this.input.release();
     this.hud.visible = false;
@@ -166,16 +247,16 @@ export class Game {
   private setPaused(p: boolean) {
     const s = this.session;
     if (!s || p === !this.pauseUi.hidden) return;
-    s.setPaused(p);
     this.input.enabled = !p;
-    if (!s.online) this.audio.suspend(p);
     if (p) {
       this.input.release();
       this.pauseUi.replaceChildren(el('section', { class: 'board' }, el('header', {}, el('h1', {}, s.online ? 'Menu' : 'Paused'), s.online && el('p', {}, 'The match keeps running.')),
-        el('div', { class: 'body' }, el('button', { type: 'button', class: 'go', onclick: () => this.setPaused(false) }, 'Resume'), settingsPanel(this.settings, () => this.applySettings()), controlsTable(),
+        el('div', { class: 'body' }, el('button', { type: 'button', class: 'go', onclick: () => this.setPaused(false) }, 'Resume'), this.input.touch.ui && fullscreenButton(),
+          settingsPanel(this.settings, () => { this.applySettings(); lockGestures(this.input.touch.ui); }), controlsTable(this.input.touch.ui),
           el('button', { type: 'button', class: 'go plain', onclick: () => this.toLobby(true) }, 'Leave match'))));
     } else this.input.capture();
     this.pauseUi.hidden = !p;
+    this.syncFreeze();
   }
 
   frame = (now: number) => {
@@ -186,13 +267,14 @@ export class Game {
 
   /** One rendered frame. Separate from the animation loop so tests can drive it. */
   step(raw: number) {
-    const dt = Math.min(raw, 0.1), paused = !this.pauseUi.hidden && !this.session?.online;
+    const dt = Math.min(raw, 0.1), paused = this.frozen;
     this.fps = damp(this.fps, 1 / Math.max(0.001, raw), 2, raw);
     if (!paused) this.time += dt;
     this.input.poll();
 
     const s = this.session, view = s?.view ?? this.idle;
     if (s) {
+      this.aimAssist(view, view.jets[s.me]);
       s.fastForward = this.input.confirm;
       const events = s.update(raw, () => this.input.sample());
       for (const e of events) this.onEvent(e, s);
@@ -213,8 +295,11 @@ export class Game {
     this.hud.draw(view, this.stage.camera, dt, this.time, {
       me: s?.me ?? -1, follow: this.follow, ping: s?.ping ?? 0, online: !!s?.online, stick: this.settings.mouse && this.input.device === 'keys' ? this.input.stick : null,
       pad: this.input.device === 'pad', pullUp: !!me && this.pullUp(me, view.match.roundTime), fastForward: !!s?.fastForward,
-      debug: this.showStats ? `${this.fps.toFixed(0)} fps  ${this.stage.renderer.info.render.calls} calls  ${(this.stage.renderer.info.render.triangles / 1e6).toFixed(2)}M tris` : '',
+      touch: this.input.device === 'touch', invert: this.settings.invertY,
+      debug: this.showStats ? `${this.fps.toFixed(0)} fps  ${this.stage.renderer.info.render.calls} calls  ${(this.stage.renderer.info.render.triangles / 1e6).toFixed(2)}M tris` : this.settings.showFps ? `${this.fps.toFixed(0)} fps` : '',
     });
+    const phase = view.match.phase;
+    this.touch.update({ visible: this.input.touch.ui && !!s && this.input.enabled && this.rotate.hidden && phase !== 'roundEnd' && phase !== 'matchEnd', jet: me, canSkip: !!s && !s.online });
     if (s) {
       this.scores.update(view, s.me, this.input.scoreboard);
       if (view.match.phase === 'matchEnd' && this.input.enabled) { this.input.enabled = false; this.input.release(); }
@@ -274,7 +359,7 @@ export class Game {
         break;
       }
       case 'cat': if (own) { this.audio.catapult(); this.input.rumble(0.9, 0.7, 2400); } break;
-      case 'round': this.follow = s.me; this.camQ.copy(me.quat); this.beepAt = -1; this.hud.reset(); this.tracers.clear(); this.hud.note(`Round ${e.n}`, '#fff'); break;
+      case 'round': this.input.touch.reset(); this.follow = s.me; this.camQ.copy(me.quat); this.beepAt = -1; this.hud.reset(); this.tracers.clear(); this.hud.note(`Round ${e.n}`, '#fff'); break;
       case 'roundEnd': this.hud.note(e.winner === -1 ? 'Draw' : `Team ${TEAM_NAMES[e.winner]} wins the round`, '#fff'); break;
     }
   }
@@ -334,6 +419,18 @@ export class Game {
       cam.up.copy(up);
       cam.lookAt(v.copy(j.rpos).addScaledVector(f, 140 * back).addScaledVector(up, deck ? 2 : 9));
     }
+    // Target lock: lean the view towards the target, but keep the aircraft in the picture.
+    const tgt = this.input.touch.padlock && j === me && j.mode === 'air' && !this.input.lookBack ? view.jets[j.target] : undefined;
+    let lean = 0;
+    if (tgt && tgt.mode === 'air') {
+      up.set(0, 1, 0).applyQuaternion(cam.quaternion);
+      f.set(0, 0, 1).applyQuaternion(cam.quaternion);
+      v.subVectors(cam.position, tgt.rpos).normalize(); // cameras look down -Z
+      q.setFromUnitVectors(f, v).multiply(cam.quaternion);
+      lean = Math.min(0.42, cam.quaternion.angleTo(q) * 0.5);
+    }
+    this.lean = damp(this.lean, lean, 4, dt);
+    if (tgt && tgt.mode === 'air') cam.quaternion.rotateTowards(q, this.lean);
     cam.position.add(v.set(n(1), n(2), n(3)).multiplyScalar(tremble * (first ? 0.05 : 0.22)));
     cam.quaternion.multiply(q.set(n(4) * tremble * 0.005, n(5) * tremble * 0.005, n(6) * tremble * 0.008, 1).normalize());
     const fov = (first ? 68 : 60) + clamp((speed - 90) / 250, 0, 1) * 11 + (j.abOn ? 3 : 0);
@@ -351,7 +448,7 @@ export class Game {
     cam.position.copy(v);
     cam.up.set(0, 1, 0);
     // Aim off-centre so the aircraft sit beside the board, not behind it.
-    const side = innerWidth > 1000 ? 15 : 0;
+    const side = innerWidth > 1000 || (innerWidth > 640 && innerWidth > innerHeight * 1.5) ? 15 : 0;
     cam.lookAt(f.set(-9 + side, 1.4, 6).applyQuaternion(q).add(this.camP));
     if (cam.fov !== 48) { cam.fov = 48; cam.updateProjectionMatrix(); }
   }

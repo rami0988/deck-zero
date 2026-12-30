@@ -12,9 +12,11 @@ class Pool {
   private col: InstancedBufferAttribute;
   private info: InstancedBufferAttribute;
   private next = 0;
+  private live: number; // sprites in use, up to cap
   static readonly N = 18;
 
   constructor(private cap: number, map: Texture, additive: boolean) {
+    this.live = cap;
     this.d = new Float32Array(cap * Pool.N);
     const g = new PlaneGeometry(1, 1);
     this.col = new InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(DynamicDrawUsage) as InstancedBufferAttribute;
@@ -48,9 +50,17 @@ class Pool {
     for (let i = 0; i < cap; i++) m[i * 16 + 15] = 1;
   }
 
+  /** Uses only part of the pool, so a phone neither simulates, uploads nor draws the rest. */
+  setLimit(k: number) {
+    this.live = Math.max(1, Math.round(this.cap * k));
+    this.next %= this.live;
+    this.mesh.count = this.live;
+    for (let i = this.live; i < this.cap; i++) this.d[i * Pool.N + 7] = 0;
+  }
+
   emit(e: Emit) {
     const o = this.next * Pool.N, d = this.d;
-    this.next = (this.next + 1) % this.cap;
+    this.next = (this.next + 1) % this.live;
     d[o] = e.p.x; d[o + 1] = e.p.y; d[o + 2] = e.p.z;
     d[o + 3] = e.v?.x ?? 0; d[o + 4] = e.v?.y ?? 0; d[o + 5] = e.v?.z ?? 0;
     d[o + 6] = 0; d[o + 7] = e.life; d[o + 8] = e.size; d[o + 9] = e.grow ?? 0; d[o + 10] = e.drag ?? 0; d[o + 11] = e.g ?? 0;
@@ -59,7 +69,7 @@ class Pool {
 
   update(dt: number) {
     const d = this.d, m = this.mesh.instanceMatrix.array, c = this.col.array, r = this.info.array;
-    for (let i = 0; i < this.cap; i++) {
+    for (let i = 0; i < this.live; i++) {
       const o = i * Pool.N, k = i * 16;
       if (d[o + 7] <= 0) { c[i * 4 + 3] = 0; continue; }
       d[o + 6] += dt;
@@ -74,6 +84,7 @@ class Pool {
       c[i * 4] = d[o + 12]; c[i * 4 + 1] = d[o + 13]; c[i * 4 + 2] = d[o + 14]; c[i * 4 + 3] = d[o + 15] * (1 - t) * (1 - t * 0.4) * fi;
       r[i] = d[o + 16] + t * 0.8;
     }
+    for (const [a, n] of [[this.mesh.instanceMatrix, 16], [this.col, 4], [this.info, 1]] as const) { a.clearUpdateRanges(); a.addUpdateRange(0, this.live * n); }
     this.mesh.instanceMatrix.needsUpdate = this.col.needsUpdate = this.info.needsUpdate = true;
   }
 }
@@ -93,7 +104,7 @@ export class ParticleSystem {
   private lights: PointLight[] = [];
   private M = new Matrix4();
   private S = new Vector3();
-  density = 1;
+  private density = 1;
 
   constructor() {
     const map = puffTexture(128);
@@ -105,6 +116,10 @@ export class ParticleSystem {
     this.root.add(this.smoke.mesh, this.fire.mesh, this.chunkMesh);
     for (let i = 0; i < 2; i++) { const l = new PointLight(0xffa050, 0, 650, 1.7); this.lights.push(l); this.root.add(l); }
   }
+
+  /** 0..1: how many sprites and pieces of wreckage the graphics preset allows. */
+  setDensity(k: number) { this.density = k; this.fire.setLimit(k); this.smoke.setLimit(k); this.chunks.length = Math.min(this.chunks.length, this.maxChunks); }
+  private get maxChunks() { return Math.round(160 * this.density); }
 
   private n = (k: number) => Math.max(1, Math.round(k * this.density));
 
@@ -122,7 +137,7 @@ export class ParticleSystem {
     for (let i = 0; i < this.n(big ? 34 : 12); i++) this.fire.emit({ p: p.copy(at), v: v.set(rnd(46), rnd(46), rnd(46)).multiplyScalar(s).add(carry), life: 0.45 + Math.random() * 0.75, size: 11 * s, grow: 22 * s, drag: 2.2, r: 5.2, gr: 1.55 + Math.random(), b: 0.3 });
     for (let i = 0; i < this.n(big ? 34 : 12); i++) { const g = 0.05 + Math.random() * 0.1; this.smoke.emit({ p: p.copy(at), v: v.set(rnd(34), rnd(34) + 5, rnd(34)).multiplyScalar(s).add(carry), life: 2.2 + Math.random() * 3.2, size: 11 * s, grow: 48 * s, drag: 1.5, r: g, gr: g * 0.95, b: g * 0.92, a: 0.85, fadeIn: 0.06 }); }
     for (let i = 0; i < this.n(big ? 46 : 16); i++) this.fire.emit({ p: p.copy(at), v: v.set(rnd(150), rnd(150), rnd(150)).add(carry), life: 0.5 + Math.random() * 1.1, size: 1.5, drag: 0.8, g: 22, r: 9, gr: 4.4, b: 1.2 });
-    if (big) for (let i = 0; i < 16 && this.chunks.length < 160; i++) this.chunks.push({ p: at.clone(), v: new Vector3(rnd(75), rnd(60) + 15, rnd(75)).add(carry).addScaledVector(vel, 0.25), q: new Quaternion().random(), w: new Vector3(rnd(9), rnd(9), rnd(9)), life: 5 + Math.random() * 3, s: 0.6 + Math.random() * 2.6, smoke: i < 6 ? 1 : 0 });
+    if (big) for (let i = 0; i < this.n(16) && this.chunks.length < this.maxChunks; i++) this.chunks.push({ p: at.clone(), v: new Vector3(rnd(75), rnd(60) + 15, rnd(75)).add(carry).addScaledVector(vel, 0.25), q: new Quaternion().random(), w: new Vector3(rnd(9), rnd(9), rnd(9)), life: 5 + Math.random() * 3, s: 0.6 + Math.random() * 2.6, smoke: i < 6 ? 1 : 0 });
   }
 
   splash(at: Vector3, big: boolean) {

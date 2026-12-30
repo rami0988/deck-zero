@@ -61,6 +61,7 @@ export class Ocean {
   constructor(refl: PlanarReflections) {
     const foamTex = foamTexture();
     this.mat = new ShaderMaterial({
+      defines: { MIRROR: 1 },
       uniforms: {
         time: { value: 0 }, refl: { value: refl.target.texture }, reflMat: { value: refl.matrix },
         nMap: { value: waterNormal() }, foamMap: { value: foamTex }, ships: { value: [new Vector4(), new Vector4()] },
@@ -92,11 +93,14 @@ export class Ocean {
           float rough = mix(0.07, 0.30, 1.0 - mid);
           float F = 0.02 + 0.98 * pow(1.0 - nv, 5.0) * mix(0.96, 0.62, 1.0 - mid);
 
-          vec2 ruv = vRefl.xy / vRefl.w + N.xz * mix(0.05, 0.16, clamp(dist / 900.0, 0.0, 1.0)) * vec2(1.0, 0.75);
           vec3 R = reflect(-V, N); R.y = abs(R.y) + 0.02;
-          vec3 mirror = min(texture2D(refl, clamp(ruv, 0.002, 0.998)).rgb, vec3(6.0));
+          vec3 mirror = atmosphere(normalize(R));
+          #ifdef MIRROR
+          vec2 ruv = vRefl.xy / vRefl.w + N.xz * mix(0.05, 0.16, clamp(dist / 900.0, 0.0, 1.0)) * vec2(1.0, 0.75);
+          vec3 scene = min(texture2D(refl, clamp(ruv, 0.002, 0.998)).rgb, vec3(6.0));
           vec2 e = smoothstep(vec2(0.0), vec2(0.04), ruv) * smoothstep(vec2(0.0), vec2(0.04), 1.0 - ruv);
-          mirror = mix(atmosphere(normalize(R)), mirror, e.x * e.y);
+          mirror = mix(mirror, scene, e.x * e.y);
+          #endif
 
           float crest = clamp(vH * 0.45 + 0.35, 0.0, 1.0);
           vec3 body = deep + scatter * (0.18 + 0.75 * crest * crest * (0.35 + 0.65 * pow(max(dot(-V, SUN), 0.0), 3.0))) * max(SUN.y * 3.0, 0.0);
@@ -164,6 +168,13 @@ export class Ocean {
     spots.forEach((s, k) => this.foam.setMatrixAt(k, m.compose(this.v.set(s.x, 0, s.z), q, new Vector3(s.s, 1, s.s))));
   }
   private spots: { x: number; z: number; s: number; ship: number }[];
+
+  /** Without the planar pass the sea reflects the sky formula alone, which costs no extra render. */
+  setMirror(on: boolean) {
+    if (on === 'MIRROR' in this.mat.defines) return;
+    if (on) this.mat.defines.MIRROR = 1; else delete this.mat.defines.MIRROR;
+    this.mat.needsUpdate = true;
+  }
 
   setDetail(d: number) {
     this.mesh.geometry.dispose();
